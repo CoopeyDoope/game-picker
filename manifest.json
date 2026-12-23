@@ -1,1 +1,1 @@
-{"name":"Game Picker","short_name":"Picker","start_url":"./","display":"standalone","background_color":"#14121f","theme_color":"#14121f","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"Game Picker","short_name":"Game Picker","start_url":"./","scope":"./","display":"standalone","background_color":"#17403d","theme_color":"#17403d","icons":[{"src":"icon.png?v=2","sizes":"512x512","type":"image/png"}]}
