@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Game Picker</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Picker">
+<meta name="theme-color" content="#14121f">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#14121f;color:#f2effa;font:17px/1.4 -apple-system,system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 20px) 18px 40px}
+main{max-width:440px;margin:auto}
+h1{font-size:28px;margin:0 0 16px}h2{font-size:15px;color:#a9a3c4;margin:28px 0 8px}
+.card{background:#211e33;border-radius:20px;padding:28px 18px;text-align:center}
+#game{font-size:32px;font-weight:700;min-height:90px;display:flex;align-items:center;justify-content:center;overflow-wrap:anywhere}
+#note{color:#a9a3c4;min-height:24px;margin-bottom:14px}
+button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px;width:100%;margin-top:8px;background:#8b6cff;color:#fff}
+button.alt{background:#332f4d}button:disabled{opacity:.4}
+form{display:flex;gap:8px}input{flex:1;min-width:0;font:inherit;background:#211e33;color:inherit;border:1px solid #3b3657;border-radius:12px;padding:12px}
+form button{width:auto;margin:0}
+ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2c2843;padding:10px 0;gap:10px}
+#status{color:#a9a3c4;margin-top:8px;font-size:14px}
+li small{color:#a9a3c4}li button{width:auto;margin:0;padding:6px 12px;background:#332f4d}
+</style>
+</head>
+<body>
+<main>
+<h1>Game Picker</h1>
+<div class="card">
+  <div id="game" aria-live="polite"></div>
+  <div id="note"></div>
+  <div id="actions"></div>
+</div>
+<h2>Your games (up to 8)</h2>
+<form id="add"><input id="name" placeholder="Add a game" maxlength="40" autocomplete="off"><button>Add</button></form>
+<ul id="list"></ul>
+<h2>Steam playtime</h2>
+<form id="steam"><input id="url" type="url" placeholder="Worker address (https://…)" autocomplete="off" autocapitalize="off"><button>Save</button></form>
+<div id="status"></div>
+</main>
+<script>
+const KEY='gamepicker', MIN=20*60*1000, MAX=8;
+let s={games:[],day:'',pick:null,started:0,rerollWeek:'',url:'',hours:{}};
+try{Object.assign(s,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}};
+const $=id=>document.getElementById(id);
+const dstr=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+const today=()=>dstr(new Date());
+const week=()=>{const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);return dstr(d)};
+const current=()=>s.games.find(g=>g.id===s.pick);
+
+const key=n=>n.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+async function sync(){
+  if(!s.url){$('status').textContent='Not connected';return}
+  $('status').textContent='Checking Steam…';
+  try{
+    const r=await fetch(s.url,{cache:'no-store'});
+    if(!r.ok)throw 0;
+    const list=await r.json();
+    if(!list.length){$('status').textContent='Steam sent no games. Check Game details is Public.';return}
+    s.hours={};list.forEach(g=>s.hours[key(g.name)]=g.minutes);
+    // Set a starting point for any game started before Steam had answered
+    s.games.forEach(g=>{if(g.waiting&&key(g.name) in s.hours){g.base=s.hours[key(g.name)];g.waiting=false}});
+    save();render();$('status').textContent='Steam updated';
+  }catch(e){$('status').textContent='Could not reach Steam'}
+}
+function steamText(g){
+  const total=s.hours[key(g.name)];
+  if(total===undefined)return s.url?' · Not found on Steam':'';
+  return ' · '+(total/60).toFixed(1)+'h total'+(g.base===undefined?'':' · '+Math.max(0,total-g.base)+' min since last start');
+}
+function spin(){
+  const pool=s.games.filter(g=>g.id!==s.pick||s.games.length===1);
+  const g=pool[Math.floor(Math.random()*pool.length)];
+  g.picked++; s.pick=g.id; s.day=today(); s.started=0; save(); render();
+}
+function btn(text,fn,cls,off){
+  const b=document.createElement('button');b.textContent=text;b.onclick=fn;b.className=cls||'';b.disabled=!!off;$('actions').append(b);
+}
+function render(){
+  // A new day clears the pick, unless a 20-minute session is still running
+  if(s.day!==today() && !(s.started && Date.now()-s.started<MIN)){s.pick=null;s.started=0}
+  const g=current(); $('actions').innerHTML='';
+  $('game').textContent=g?g.name:'?';
+  if(!g){
+    $('note').textContent=s.games.length<2?'Add at least two games':'Ready when you are';
+    btn('Pick my game',spin,'',s.games.length<2);
+  }else if(!s.started){
+    const used=s.rerollWeek===week();
+    $('note').textContent='Pleased, or did you groan?';
+    btn('Start playing',()=>{
+      s.started=Date.now();
+      const total=s.hours[key(g.name)];
+      if(total===undefined){delete g.base;g.waiting=true}else{g.base=total;g.waiting=false}
+      save();render();sync();
+    });
+    btn(used?'Reroll used this week':'Reroll (1 a week)',()=>{g.rerolled++;s.rerollWeek=week();spin()},'alt',used||s.games.length<2);
+  }else{
+    const left=MIN-(Date.now()-s.started);
+    if(left>0){
+      const t=Math.ceil(left/1000);
+      $('note').textContent='Locked in: '+Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+    }else{
+      $('note').textContent='20 minutes done. Carry on, or switch.';
+      btn('Pick another',spin,'alt',s.games.length<2);
+    }
+  }
+  $('list').innerHTML='';
+  s.games.forEach(x=>{
+    const li=document.createElement('li'),d=document.createElement('div'),n=document.createElement('div'),i=document.createElement('small'),b=document.createElement('button');
+    n.textContent=x.name; i.textContent='Picked '+x.picked+' · Rerolled '+x.rerolled+steamText(x); d.append(n,i);
+    b.textContent='Remove'; b.disabled=x.id===s.pick;
+    b.onclick=()=>{if(confirm('Remove '+x.name+'?')){s.games=s.games.filter(y=>y!==x);save();render()}};
+    li.append(d,b);$('list').append(li);
+  });
+  $('add').querySelector('button').disabled=s.games.length>=MAX;
+}
+$('add').onsubmit=e=>{
+  e.preventDefault();const name=$('name').value.trim();
+  if(!name||s.games.length>=MAX)return;
+  s.games.push({id:Date.now()+Math.random(),name,picked:0,rerolled:0});$('name').value='';save();render();sync();
+};
+$('steam').onsubmit=e=>{e.preventDefault();s.url=$('url').value.trim();save();sync()};
+$('url').value=s.url;
+setInterval(()=>{const g=current();if(g&&s.started&&$('actions').children.length===0)render()},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();sync()}});
+render();
+sync();
+</script>
+</body>
+</html>
