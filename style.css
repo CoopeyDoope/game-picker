@@ -109,6 +109,7 @@ dialog .pickrow{margin:0;background:#1c1a1214}
 dialog .pickrow button{color:#5f5743}dialog .pickrow [aria-pressed=true]{background:var(--ink);color:var(--cream)}
 dialog .go{margin-top:22px}
 dialog .quiet{text-decoration-color:#1c1a1255}
+summary{min-height:44px;padding-top:12px;font-size:15px;cursor:pointer}
 .danger{color:#a3221b}
 .step{display:flex;align-items:center;gap:14px}
 .step button{width:56px;height:56px;border-radius:12px;background:#1c1a1214;font:400 28px/1 Anton}

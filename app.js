@@ -116,20 +116,23 @@ const face=f=>`<svg class="face" viewBox="0 0 44 44" role="img" aria-label="${NA
 const nkey=n=>n.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const onSteam=g=>s.steam.find(x=>g.appid?x.appid===g.appid:nkey(x.name)===nkey(g.name));
 const total=g=>{const x=onSteam(g);return x?x.minutes:g.mins};
+// Written every half hour by the GitHub job. A Worker address in Settings is used instead if there is one.
+const DATA='https://raw.githubusercontent.com/CoopeyDoope/game-picker/data/steam.json';
 let steamState='';
 async function sync(){
-  if(!s.url){steamState='Not connected';return false}
   steamState='Checking Steam…';
   try{
-    const r=await fetch(s.url,{cache:'no-store'});if(!r.ok)throw 0;
-    const l=await r.json();if(!Array.isArray(l))throw 0;
+    const r=await fetch(s.url||DATA,{cache:'no-store'});
+    if(r.status===404&&!s.url){steamState='Not connected yet. Run the Steam job on GitHub first.';return false}if(!r.ok)throw 0;
+    const d=await r.json(),l=Array.isArray(d)?d:d.games;if(!Array.isArray(l))throw 0;
     if(!l.length){steamState='Steam sent no games. Set Game details to Public in your Steam privacy settings.';return false}
     s.steam=clean({steam:l}).steam;
-    s.games.forEach(g=>{const x=onSteam(g);if(x&&x.appid)g.appid=x.appid});
+    s.games.forEach(g=>{const x=onSteam(g);if(x&&x.appid)g.appid=x.appid;
+      const a=x&&(l.find(y=>y.appid===x.appid)||{}).ach;if(a&&num(a.total))g.ach={done:num(a.done),total:num(a.total)}});
     if(s.cur&&s.cur.start&&s.cur.base===null){const x=onSteam(game(s.cur.id));if(x)s.cur.base=x.minutes}
-    steamState=plural(l.length,'game')+' found on Steam'+(s.steam[0].appid?'':'. Update your Worker code to get covers and achievements.');
+    steamState=plural(l.length,'game')+' found on Steam'+(d.updated?`, updated ${new Date(num(d.updated)).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`:'')+(s.steam[0].appid?'':'. Update your Worker code to get covers and achievements.');
     save();return true;
-  }catch(e){steamState='Could not reach Steam. Check the Worker address.';return false}
+  }catch(e){steamState=s.url?'Could not reach Steam. Check the Worker address.':'Could not load the Steam data. Try again in a minute.';return false}
 }
 async function achievements(g){
   if(!s.url||!g.appid)return;
@@ -321,7 +324,7 @@ async function wrapSheet(g){
     g.mins+=m;g.last=today();if(note)g.note=note;s.cur=null;save();sheet.close();clearInterval(tick);
     fin?finish(g):(closeStage(),toast(`${mins(m)} of ${g.name} saved`));
   };
-  if(await sync()&&c.base!==null&&!touched&&sheet.open&&$('#wm')){const x=onSteam(g),d=x?x.minutes-c.base:0;if(d>0){m=d;show();$('#wsub').textContent=`Steam counted ${plural(d,'minute')} since you started.`}}
+  if(await sync()&&s.url&&c.base!==null&&!touched&&sheet.open&&$('#wm')){const x=onSteam(g),d=x?x.minutes-c.base:0;if(d>0){m=d;show();$('#wsub').textContent=`Steam counted ${plural(d,'minute')} since you started.`}}
 }
 async function finish(g){
   s.games=s.games.filter(x=>x!==g);if(s.main===g.id)s.main=null;g.ended=today();s.done.unshift(g);save();
@@ -388,13 +391,14 @@ function doneSheet(g){
 }
 function settings(){
   openSheet('Settings',`<button class="toggle" role="switch" aria-checked="${s.sound}" id="so">Sound<span></span></button>
-    <label for="su">Steam Worker address</label><input id="su" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://" value="${esc(s.url)}">
-    <p class="sub" id="ss" style="margin-top:8px">${esc(steamState||'Not connected')}</p><button class="btn" style="width:100%;margin-top:12px" id="sc">Connect to Steam</button>
+    <div class="lab">Steam</div><p class="sub" id="ss">${esc(steamState||'Not connected')}</p>
+    <details${s.url?' open':''}><summary>Use a Cloudflare Worker instead</summary><label for="su">Worker address</label><input id="su" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://" value="${esc(s.url)}"></details>
+    <button class="btn" style="width:100%;margin-top:12px" id="sc">Check Steam now</button>
     <div class="lab" style="margin-top:28px">Backup</div><p class="sub">Everything lives on this phone. Save a copy now and then.</p>
     <div class="two"><button class="btn" id="sx">Save a backup</button><button class="btn" id="si">Load a backup</button></div><input type="file" id="sf" accept=".json,application/json" hidden>`);
   $('#so').onclick=e=>{s.sound=!s.sound;e.currentTarget.setAttribute('aria-checked',s.sound);save();wake();tone(523,.15)};
   $('#sc').onclick=async()=>{const u=$('#su').value.trim();if(u&&!/^https:\/\//.test(u)){$('#ss').textContent='The address needs to start with https://';return}
-    s.url=u;if(!u)s.steam=[];save();$('#ss').textContent='Checking Steam…';await sync();if($('#ss'))$('#ss').textContent=steamState;if(!busy)renderHome()};
+    s.url=u;save();$('#ss').textContent='Checking Steam…';await sync();if($('#ss'))$('#ss').textContent=steamState;if(!busy)renderHome()};
   $('#sx').onclick=async()=>{
     const f=new File([JSON.stringify(s)],`game-picker-${today()}.json`,{type:'application/json'});
     try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e.name==='AbortError')return}
